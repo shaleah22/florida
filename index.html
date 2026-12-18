@@ -1065,10 +1065,28 @@
       tenth:  {t:[10],             d:[-1,-1,1,1,2],         F:TENS.concat([100,120,150,200,300,400,500,600,700,800,900,1000,1200,2000])},
       tens:   {t:[20,20,30,40,60,70,80,90], d:[-2,-1,1,2],  F:TENS.concat([20,30,40,50,60,200,300,400,500,600])}
     };
-    function genEst(cfg, tries){
+    // target percents come from a shuffled deck: each one shows up once before any repeats, never twice in a row
+    var TDECK = [], TKEY = '', TLAST = null;
+    function kindOf(t){ return t === 50 ? 'half' : t === 25 ? 'quart' : t === 75 ? 'threeq' : t === 10 ? 'tenth' : 'tens'; }
+    function targetsOf(c){
+      if(c.tg) return c.tg;
+      var a = []; c.est.forEach(function(k){ KINDS[k].t.forEach(function(t){ if(a.indexOf(t) < 0) a.push(t); }); }); return a;
+    }
+    function nextTarget(c){
+      var all = targetsOf(c), key = all.join(',');
+      if(key !== TKEY){ TKEY = key; TDECK = []; }
+      if(!TDECK.length){
+        TDECK = all.slice();
+        for(var i = TDECK.length - 1; i > 0; i--){ var j = Math.floor(Math.random() * (i + 1)), x = TDECK[i]; TDECK[i] = TDECK[j]; TDECK[j] = x; }
+        if(TDECK.length > 1 && TDECK[0] === TLAST) TDECK.push(TDECK.shift());
+      }
+      return (TLAST = TDECK.shift());
+    }
+    function genEst(cfg, tries, t0){
       tries = tries || 0;
-      var K = KINDS[rpick(cfg.est)];
-      var P = rpick(K.t) + rpick(K.d), F = rpick(K.F), m = chance(.45), N, cents = false;
+      if(t0 == null) t0 = nextTarget(cfg);
+      var K = KINDS[kindOf(t0)];
+      var P = t0 + rpick(K.d), F = rpick(K.F), m = chance(.45), N, cents = false;
       var graph = cfg.graph && P <= 56 && F >= 40 && chance(.3);
       if(chance(F >= 100 ? .3 : .1)) N = F;
       else if(m && !graph && F <= 200 && chance(.5)){ N = r6(F + rpick([-.01,-.01,-.05,-.50,-1.01,-2.01,.25,.49,.75,1.50,1.99,2.25].filter(function(x){ return Math.abs(x) <= F * .05; }))); cents = true; }
@@ -1087,7 +1105,7 @@
         if(list.length){
           var e = rpick(list), c = e.c; PIC = c.pic || ''; p.story = c.s(N, P); p.pic = PIC; p.q = e.th ? about(c.q) : c.q; p.say = c.say;
         }
-        else if(tries < 60) return genEst(cfg, tries + 1);          // always a word problem: new numbers until a story fits
+        else if(tries < 60) return genEst(cfg, tries + 1, t0);          // always a word problem: new numbers until a story fits
         else { p.q = 'Estimate ' + P + '% of ' + shw(N, m) + '.'; p.say = P + '% of ' + shw(N, m) + ' is '; }
       }
       var nums = [F];
@@ -1311,8 +1329,9 @@
       var last2 = SEEN.slice(-2).map(function(k){ return k.slice(0, 2); });
       var est = chance(c.estP);
       if(c.estP > 0 && c.estP < 1 && last2.length === 2 && last2[0] === last2[1]) est = last2[0] !== 'es';
+      var real = est && c.real && chance(.2), tg = est && !real ? nextTarget(c) : null;
       for(t = 0; t < 300; t++){
-        p = est ? (c.real && chance(.2) ? nextReal() : genEst(c)) : genMM(rpick(c.mm));
+        p = est ? (real ? nextReal() : genEst(c, 0, tg)) : genMM(rpick(c.mm));
         key = probKey(p); if(SEEN.indexOf(key) < 0) break;
       }
       SEEN.push(key); if(SEEN.length > 60) SEEN.shift();
@@ -1533,22 +1552,23 @@
   //   len: metres to the finish   hard: hills (0 gentle .. 1 wild)   gap: metres between pits
   //   pw: pit width in metres     rock: roller speed in m/s (start, top)   fall: seconds between falling things
   //   erupt: jets [shortest cycle, longest cycle, seconds the jet is up]
-  //   prob: the refuel problems: all estimating.  est: estimating kinds   estP: share of estimates (1 = only estimates)
+  //   prob: the refuel problems: all estimating.  est: estimating kinds   tg: the easy percents to estimate around   estP: share of estimates (1 = only estimates)
   //         graph: circle-graph estimates allowed   real: real-life facts allowed
   var EST_ALL=["half","half","quart","quart","threeq","tenth","tens","tens","tens"];
+  var TG_ALL=[10,20,25,30,40,50,60,70,75,80,90];
   var LEVELS=[
     {theme:"staug",   seed:7932,  len:350, hard:.38, gap:[34,70], pw:[4.5,5.2], ts:{wave:60, amp:.3, noise:.5}, rock:[4.5,6],   fall:null,    erupt:[8,10,.7], jetP:.2, isl:.2,
-      prob:{mm:["t10","t10","q25","q25","tn0"], est:["half","half","tenth"], estP:1}},
-    {theme:"space",   seed:15851, len:450, hard:.5,  gap:[60,90], pw:[9,12], ts:{noise:.15, damp:.8}, grav:.55, jump:.8, rock:[4.8,6.8], fall:[26,34], erupt:[7.5,9.5,.7], isl:0,
-      prob:{mm:["tn0","tn0","q25","o1","t10","tip"], est:["half","quart","tenth","tenth"], estP:1}},
+      prob:{mm:["t10","t10","q25","q25","tn0"], est:["half","half","tenth"], tg:[10,20,25,30,40,50], estP:1}},
+    {theme:"space",   seed:15851, len:450, hard:.85, gap:[45,75], pw:[9,12], ts:{wave:80, amp:.9, noise:.5}, runup:12, grav:.55, jump:.8, rock:[5.8,8.2], fall:[14,22], erupt:[7.5,9.5,.7], jetP:.5, isl:0,
+      prob:{mm:["tn0","tn0","q25","o1","t10","tip"], est:["half","quart","tenth","tenth"], tg:[10,20,25,30,40,50,60,75], estP:1}},
     {theme:"ftl",     seed:23770, len:500, hard:.62, gap:[30,50], pw:[4.5,5.0], ts:{wave:10, amp:.45, noise:.3}, pair:.55, rock:[5.2,7.5], fall:[24,32], erupt:[7,9,.7], jetP:.12, isl:.3,
-      prob:{mm:["n1","n1","tip","o1","tn0","q25"], est:["half","quart","tenth","tens","tens"], estP:1, graph:true}},
+      prob:{mm:["n1","n1","tip","o1","tn0","q25"], est:["half","quart","tenth","tens","tens"], tg:TG_ALL, estP:1, graph:true}},
     {theme:"glades",  seed:60173, len:600, hard:.75, gap:[26,46], pw:[4.5,5.2], ts:{noise:.2, damp:.85}, chain:[1,2], rock:[5.8,8.5], fall:[25,33],  erupt:[6.5,8,.65], isl:.45,
-      prob:{mm:["t10","tn0","q25","o1","n1","tip","wyr"], est:EST_ALL, estP:1, graph:true}},
+      prob:{mm:["t10","tn0","q25","o1","n1","tip","wyr"], est:EST_ALL, tg:TG_ALL, estP:1, graph:true}},
     {theme:"miami",   seed:22222, len:550, hard:.55, gap:[45,80], pw:[5.5,6.5], ts:{wave:130, amp:.6, noise:.4}, vmax:1.1, rock:[5,7.5],   fall:[28,36],  erupt:[9,11,.45], isl:.35,
-      prob:{mm:["tn0","q25","o1","n1","tip","wyr","wyr"], est:EST_ALL, estP:1, graph:true, real:true}},
-    {theme:"keywest", seed:54321, len:600, hard:.45, gap:[30,55], pw:[4.8,5.6], ts:{wave:70, amp:.08, noise:.2, damp:.95}, chain:[3,4], rock:[5,7.5],   fall:[28,36],  erupt:[9,11,.45], isl:.5,
-      prob:{mm:["t10","tn0","q25","o1","n1","tip","wyr","wyr"], est:EST_ALL, estP:1, graph:true, real:true}}
+      prob:{mm:["tn0","q25","o1","n1","tip","wyr","wyr"], est:EST_ALL, tg:TG_ALL, estP:1, graph:true, real:true}},
+    {theme:"keywest", seed:54321, len:600, hard:.9, gap:[36,62], pw:[4.8,5.6], ts:{wave:55, amp:1.0, noise:.6}, runup:8, chain:[3,4], rock:[5.8,8.5], fall:[20,28],  erupt:[9,11,.45], jetP:.4, isl:.5, islG:[4.5,5.5,5.0],   // the finale: smaller islands, more jets
+      prob:{mm:["t10","tn0","q25","o1","n1","tip","wyr","wyr"], est:EST_ALL, tg:TG_ALL, estP:1, graph:true, real:true}}
   ];
 
   var FLUIDS={
@@ -1682,8 +1702,9 @@
       var k=ter.length, x=k*SEG;
       if(k<16){ ter.push(0); continue; }
       var hard=hardAt(x), maxS=.28+.62*hard, y=ter[k-1];
-      var pz=pitNear(x, RL+1000, 220);
-      if(pz && !pz.isl && x<pz.a-RL-700) pz=null;
+      var RU=LV.runup!=null ? LV.runup*PXM : 0;                    // runup: metres of flat road before a gap (default: the long run-up)
+      var pz=pitNear(x, RL+(RU||1000), 220);
+      if(pz && !pz.isl && x<pz.a-RL-(RU||700)) pz=null;
       if(x>finishX-12*PXM) tSlope*=.6;                              // level ground at the finish
       else if(pz) tSlope = x>pz.b ? tSlope*.5+.05 : tSlope*.84;    // gently flatten for the run-up, downhill landing
       else { var TS=LV.ts||{};
