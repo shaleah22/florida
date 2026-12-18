@@ -3696,14 +3696,17 @@
       }
       updateParty(dt);
     } else if(!paused && !crashed){
-      var gasOn=(keys.gas||pads.gas) && (fuel>0 || nearWater()), brakeOn=(keys.brake||pads.brake);
+      var dry=fuel<=0 && !nearWater();          // empty tank, and not at a gap (where you still get to finish the jump)
+      var gasOn=(keys.gas||pads.gas) && !dry, brakeOn=(keys.brake||pads.brake);
+      if(dry) jumpBuf=0;                        // no gas, no hop: spamming JUMP can't keep an empty car going
       accT+=dt;
       while(accT>=DT && !crashed){ physStep(gasOn,brakeOn); accT-=DT; }
       if(!crashed){ rollRock(dt); updateFalls(dt); }
       if(!crashed && !won) gameTick(dt);
       fuel=Math.max(0, fuel-dt*(gasOn?BURN_GAS:BURN_IDLE));
       var speed=Math.abs(P[0].x-P[0].ox)/DT, f=frame();
-      if(fuel<=0 && !crashed){ if(nearWater()) emptyT=0; else { emptyT+=dt; if(emptyT>.3) outOfGas(); } }
+      if(fuel<=0 && !crashed){ if(nearWater()) emptyT=0; else { emptyT+=dt;   // air time counts too, but wait to land before stopping
+        if(emptyT>.3 && (onGround[0]||onGround[1]||emptyT>2)) outOfGas(); } }
       flipT = Math.cos(f.ang)<-.2 && speed<20 ? flipT+dt : 0;
       if(flipT>1.2) crash("flip");
       if(!crashed){ var nci=nextCheck(); if(nci){ run.check=nci; say("🚩 Checkpoint!", 1000); } }
@@ -3734,8 +3737,7 @@
   function card(html){ dcard.firstElementChild.className=""; dcard.firstElementChild.innerHTML=html; show(dcard,true);
     var b=dcard.querySelector("button"); if(b) b.focus(); }
 
-  function nearWater(){                       // truly in the air, or from about 16 m before a gap's edge to 3 m past it
-    if(!onGround[0] && !onGround[1]) return true;
+  function nearWater(){                       // from about 16 m before a gap's edge to 3 m past it (in the air or not)
     for(var k=0;k<2;k++) if(pitNear(P[k].x, RL+12*PXM, 3*PXM)) return true;
     return false;
   }
